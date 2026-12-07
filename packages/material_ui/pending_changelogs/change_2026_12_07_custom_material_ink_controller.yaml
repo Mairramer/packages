@@ -1,0 +1,5 @@
+changelog: |
+  - Supports custom `MaterialInkController`, `InkFeature`, and `InteractiveInkFeature` implementations by removing private `_RenderInkFeatures` casts and private member couplings.
+  - Adds `MaterialInkController.removeInkFeature` and `InkFeature.resolvePaintTransform`, and removes `@protected` from `InkFeature.paintFeature` and `InteractiveInkFeature.paintInkCircle`.
+version: minor
+
