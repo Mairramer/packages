@@ -119,7 +119,7 @@ export 'src/list_tile_theme.dart';
 export 'src/loading_indicator.dart';
 export 'src/loading_indicator_theme.dart';
 export 'src/magnifier.dart';
-export 'src/material.dart';
+export 'src/material.dart' hide MaterialShadowOverride;
 export 'src/material_button.dart';
 export 'src/material_localizations.dart';
 export 'src/material_shape_border.dart' show MaterialShapeBorder;

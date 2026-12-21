@@ -512,13 +512,14 @@ class _MaterialState extends State<Material> with TickerProviderStateMixin {
             )
           : ElevationOverlay.applyOverlay(context, backgroundColor!, widget.elevation);
 
+      final bool suppressShadow = MaterialShadowOverride.shouldSuppressShadow(context);
       return AnimatedPhysicalModel(
         curve: Curves.fastOutSlowIn,
         duration: widget.animationDuration,
         clipBehavior: widget.clipBehavior,
         elevation: widget.elevation,
         color: color,
-        shadowColor: modelShadowColor,
+        shadowColor: suppressShadow ? const Color(0x00000000) : modelShadowColor,
         animateColor: widget.animateColor,
         child: contents,
       );
@@ -552,6 +553,31 @@ class _MaterialState extends State<Material> with TickerProviderStateMixin {
       surfaceTintColor: widget.surfaceTintColor,
       child: contents,
     );
+  }
+}
+
+/// Internal scope that instructs the immediate descendant [Material] to
+/// suppress its own [PhysicalModel] shadow so an ancestor widget (such as
+/// [AppBar]) can paint a custom shadow while preserving [Material.elevation]
+/// and [Material.shadowColor].
+///
+/// Callers should wrap the [Material]'s child in a
+/// `MaterialShadowOverride(suppressShadow: false, ...)` so nested [Material]
+/// widgets continue to paint their own shadows.
+@internal
+class MaterialShadowOverride extends InheritedWidget {
+  const MaterialShadowOverride({super.key, required this.suppressShadow, required super.child});
+
+  final bool suppressShadow;
+
+  static bool shouldSuppressShadow(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<MaterialShadowOverride>()?.suppressShadow ??
+        false;
+  }
+
+  @override
+  bool updateShouldNotify(MaterialShadowOverride oldWidget) {
+    return suppressShadow != oldWidget.suppressShadow;
   }
 }
 

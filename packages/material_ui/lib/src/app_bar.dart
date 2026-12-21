@@ -1257,29 +1257,93 @@ class _AppBarState extends State<AppBar> {
           theme.useMaterial3 ? const Color(0x00000000) : null,
         );
 
+    final ShapeBorder? effectiveShape = widget.shape ?? appBarTheme.shape ?? defaults.shape;
+    final Color? rawShadowColor =
+        widget.shadowColor ?? appBarTheme.shadowColor ?? defaults.shadowColor;
+    final effectiveMaterialColor = theme.useMaterial3 ? effectiveBackgroundColor : backgroundColor;
+    final bool useEdgeToEdgeShadow = effectiveShape == null && !widget.forceMaterialTransparency;
+
+    final materialChild = Semantics(explicitChildNodes: true, child: appBar);
+    Widget result = Material(
+      color: effectiveMaterialColor,
+      elevation: effectiveElevation,
+      type: widget.forceMaterialTransparency ? MaterialType.transparency : MaterialType.canvas,
+      shadowColor: rawShadowColor,
+      surfaceTintColor:
+          widget.surfaceTintColor ??
+          appBarTheme.surfaceTintColor
+          // M3 `defaults.surfaceTint` is Colors.transparent now. It is not used
+          // here because otherwise, it will cause breaking change for
+          // `scrolledUnderElevation`.
+          ??
+          (theme.useMaterial3 ? theme.colorScheme.surfaceTint : null),
+      shape: effectiveShape,
+      animateColor: widget.animateColor,
+      child: useEdgeToEdgeShadow
+          ? MaterialShadowOverride(suppressShadow: false, child: materialChild)
+          : materialChild,
+    );
+
+    if (useEdgeToEdgeShadow) {
+      final Color effectiveShadowColor =
+          rawShadowColor ?? (theme.useMaterial3 ? theme.colorScheme.shadow : theme.shadowColor);
+      result = TweenAnimationBuilder<double>(
+        duration: kThemeChangeDuration,
+        curve: Curves.fastOutSlowIn,
+        tween: Tween<double>(end: effectiveElevation),
+        builder: (BuildContext context, double animatedElevation, Widget? child) {
+          return CustomPaint(
+            painter: _AppBarEdgeShadowPainter(
+              elevation: animatedElevation,
+              shadowColor: effectiveShadowColor,
+              transparentOccluder: effectiveMaterialColor.a < 1.0,
+            ),
+            child: child,
+          );
+        },
+        child: MaterialShadowOverride(suppressShadow: true, child: result),
+      );
+    }
+
     return Semantics(
       container: true,
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: overlayStyle,
-        child: Material(
-          color: theme.useMaterial3 ? effectiveBackgroundColor : backgroundColor,
-          elevation: effectiveElevation,
-          type: widget.forceMaterialTransparency ? MaterialType.transparency : MaterialType.canvas,
-          shadowColor: widget.shadowColor ?? appBarTheme.shadowColor ?? defaults.shadowColor,
-          surfaceTintColor:
-              widget.surfaceTintColor ??
-              appBarTheme.surfaceTintColor
-              // M3 `defaults.surfaceTint` is Colors.transparent now. It is not used
-              // here because otherwise, it will cause breaking change for
-              // `scrolledUnderElevation`.
-              ??
-              (theme.useMaterial3 ? theme.colorScheme.surfaceTint : null),
-          shape: widget.shape ?? appBarTheme.shape ?? defaults.shape,
-          animateColor: widget.animateColor,
-          child: Semantics(explicitChildNodes: true, child: appBar),
-        ),
-      ),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(value: overlayStyle, child: result),
     );
+  }
+}
+
+class _AppBarEdgeShadowPainter extends CustomPainter {
+  const _AppBarEdgeShadowPainter({
+    required this.elevation,
+    required this.shadowColor,
+    required this.transparentOccluder,
+  });
+
+  final double elevation;
+  final Color shadowColor;
+  final bool transparentOccluder;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (elevation <= 0.0 || shadowColor.a == 0.0 || debugDisableShadows) {
+      return;
+    }
+    // Extend the shadow path horizontally beyond the blur radius so the shadow
+    // remains uniform all the way to the left and right edges of the AppBar.
+    final double horizontalPad = math.max(32.0, elevation * 4.0);
+    final path = Path()
+      ..addRect(Rect.fromLTRB(-horizontalPad, 0.0, size.width + horizontalPad, size.height));
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0.0, 0.0, size.width, size.height + elevation * 8.0));
+    canvas.drawShadow(path, shadowColor, elevation, transparentOccluder);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_AppBarEdgeShadowPainter oldDelegate) {
+    return elevation != oldDelegate.elevation ||
+        shadowColor != oldDelegate.shadowColor ||
+        transparentOccluder != oldDelegate.transparentOccluder;
   }
 }
 

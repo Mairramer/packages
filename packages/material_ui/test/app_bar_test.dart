@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -3907,5 +3909,150 @@ void main() {
         }
       },
     );
+  });
+
+  testWidgets('AppBar shadow extends uniformly to the screen edges', (WidgetTester tester) async {
+    debugDisableShadows = false;
+    final GlobalKey key = GlobalKey();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: RepaintBoundary(
+            key: key,
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              appBar: AppBar(
+                title: const Text('Title'),
+                backgroundColor: Colors.blue,
+                elevation: 8.0,
+                shadowColor: Colors.black,
+              ),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final ui.Image image = (await tester.runAsync(() => boundary.toImage()))!;
+      final ByteData bytes = (await tester.runAsync<ByteData?>(() => image.toByteData()))!;
+
+      final int w = image.width;
+      final int y = kToolbarHeight.toInt();
+      int redAt(int x) => bytes.getUint8((y * w + x) * 4);
+
+      final int leftEdge = redAt(0);
+      final int center = redAt(w ~/ 2);
+      final int rightEdge = redAt(w - 1);
+
+      // The shadow must be present and match the center intensity at both edges.
+      expect(center, lessThan(255));
+      expect(leftEdge, closeTo(center, 1));
+      expect(rightEdge, closeTo(center, 1));
+
+      // Material still exposes the configured elevation and shadowColor.
+      final Material material = tester.widget<Material>(
+        find.descendant(of: find.byType(AppBar), matching: find.byType(Material)).first,
+      );
+      expect(material.elevation, 8.0);
+      expect(material.shadowColor, Colors.black);
+    } finally {
+      debugDisableShadows = true;
+    }
+  });
+
+  testWidgets('AppBar edge-to-edge shadow animates smoothly across 0 -> 8 -> 0', (
+    WidgetTester tester,
+  ) async {
+    debugDisableShadows = false;
+    final GlobalKey key = GlobalKey();
+    try {
+      Widget buildAppBar(double elevation) {
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: RepaintBoundary(
+            key: key,
+            child: Scaffold(
+              backgroundColor: Colors.white,
+              appBar: AppBar(
+                title: const Text('Title'),
+                backgroundColor: Colors.blue,
+                elevation: elevation,
+                shadowColor: Colors.black,
+              ),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        );
+      }
+
+      Future<int> sampleRedAtEdge({int yOffset = 8}) async {
+        final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final ui.Image image = (await tester.runAsync(() => boundary.toImage()))!;
+        final ByteData bytes = (await tester.runAsync<ByteData?>(() => image.toByteData()))!;
+        final int y = kToolbarHeight.toInt() + yOffset;
+        return bytes.getUint8((y * image.width) * 4);
+      }
+
+      // At elevation 0, there is no shadow.
+      await tester.pumpWidget(buildAppBar(0.0));
+      await tester.pumpAndSettle();
+      expect(await sampleRedAtEdge(), 255);
+
+      // Animate 0 -> 8: mid-animation shadow should be strictly between 255 and settled value.
+      await tester.pumpWidget(buildAppBar(8.0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final int midUp = await sampleRedAtEdge();
+      await tester.pumpAndSettle();
+      final int settledHigh = await sampleRedAtEdge();
+      expect(midUp, lessThan(255));
+      expect(midUp, greaterThan(settledHigh));
+
+      // Animate 8 -> 0: mid-animation shadow should still be visible, then disappear when settled.
+      await tester.pumpWidget(buildAppBar(0.0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final int midDown = await sampleRedAtEdge();
+      expect(midDown, lessThan(255));
+      expect(midDown, greaterThan(settledHigh));
+      await tester.pumpAndSettle();
+      expect(await sampleRedAtEdge(), 255);
+    } finally {
+      debugDisableShadows = true;
+    }
+  });
+
+  testWidgets('Nested Material inside AppBar keeps its own shadow', (WidgetTester tester) async {
+    const childKey = Key('nested-material');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            elevation: 8.0,
+            shadowColor: Colors.black,
+            title: const Material(
+              key: childKey,
+              elevation: 4.0,
+              shadowColor: Colors.red,
+              color: Colors.white,
+              child: Text('Nested'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final PhysicalModel appBarPhysicalModel = tester.widget<PhysicalModel>(
+      find.descendant(of: find.byType(AppBar), matching: find.byType(PhysicalModel)).first,
+    );
+    final PhysicalModel nestedPhysicalModel = tester.widget<PhysicalModel>(
+      find.descendant(of: find.byKey(childKey), matching: find.byType(PhysicalModel)).first,
+    );
+    expect(appBarPhysicalModel.shadowColor, const Color(0x00000000));
+    expect(nestedPhysicalModel.shadowColor, Colors.red);
   });
 }
